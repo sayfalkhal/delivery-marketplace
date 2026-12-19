@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dm_server/app.dart';
 import 'package:dm_server/shared/config.dart';
 import 'package:dm_server/shared/db.dart';
+import 'package:dm_server/shared/redis/redis_exec.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf_io.dart' as io;
 
@@ -23,9 +24,13 @@ Future<void> main() async {
   }
 
   final pool = openPool(config.databaseUrl);
+  final redis = await RedisClient.connect(config.redisUrl);
   final handler = buildHandler(readiness: {
     'database': () => pingDatabase(pool),
-    // Redis readiness is added with T005.
+    'redis': () async {
+      final pong = await redis.send(['PING']);
+      if (pong != 'PONG') throw StateError('redis ping failed');
+    },
   });
 
   final server = await io.serve(handler, InternetAddress.anyIPv4, config.port);
@@ -35,6 +40,7 @@ Future<void> main() async {
     Logger('server').info('shutting down');
     await server.close(force: false);
     await pool.close();
+    await redis.close();
     exit(0);
   }
 
